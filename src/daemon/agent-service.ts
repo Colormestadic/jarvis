@@ -351,6 +351,29 @@ export class AgentService implements Service, IAgentService {
       console.log('[AgentService] Registered Anthropic provider');
     }
 
+    // Register a secondary Anthropic instance (typically Haiku) when
+    // configured. If `api_key` is omitted, inherit from `anthropic`.
+    // Skipped when no key is available from either source.
+    const haikuConfig = llm['anthropic-haiku'];
+    const routingMentionsHaiku = Object.values(llm.routing ?? {}).includes('anthropic-haiku');
+    if (haikuConfig || routingMentionsHaiku) {
+      const haikuKey = haikuConfig?.api_key ?? llm.anthropic?.api_key;
+      if (haikuKey) {
+        const provider = new AnthropicProvider(
+          haikuKey,
+          haikuConfig?.model ?? 'claude-haiku-4-5-20251001',
+          'anthropic-haiku'
+        );
+        this.llmManager.registerProvider(provider);
+        hasProvider = true;
+        console.log('[AgentService] Registered Anthropic Haiku provider as "anthropic-haiku"');
+      } else {
+        console.warn(
+          '[AgentService] anthropic-haiku referenced but no api_key available (set llm["anthropic-haiku"].api_key or llm.anthropic.api_key)'
+        );
+      }
+    }
+
     // Register OpenAI
     if (llm.openai?.api_key) {
       const provider = new OpenAIProvider(
@@ -437,6 +460,30 @@ export class AgentService implements Service, IAgentService {
       );
       if (registeredFallbacks.length > 0) {
         this.llmManager.setFallbackChain(registeredFallbacks);
+      }
+
+      // Apply per-category routing map. Drop any entry whose target
+      // provider failed to register so a partial config doesn't crash
+      // the daemon — we still warn so the user notices.
+      if (llm.routing && Object.keys(llm.routing).length > 0) {
+        const filtered: Record<string, string> = {};
+        for (const [category, providerName] of Object.entries(llm.routing)) {
+          if (this.llmManager.getProvider(providerName)) {
+            filtered[category] = providerName;
+          } else {
+            console.warn(
+              `[AgentService] Routing target '${providerName}' for category '${category}' not registered — skipping`
+            );
+          }
+        }
+        if (Object.keys(filtered).length > 0) {
+          this.llmManager.setRoutingMap(filtered);
+          console.log(
+            `[AgentService] Applied LLM routing map: ${Object.entries(filtered)
+              .map(([k, v]) => `${k}=${v}`)
+              .join(', ')}`
+          );
+        }
       }
     }
   }
@@ -657,12 +704,15 @@ export class AgentService implements Service, IAgentService {
   }
 
   private async extractKnowledge(userMessage: string, assistantResponse: string): Promise<void> {
-    // Get the primary provider for extraction
-    const provider = this.llmManager.getProvider(this.config.llm.primary)
+    // Pass the manager so extractAndStore can use chatFor('extractor', ...)
+    // and route to a cheaper provider (e.g. Haiku). Falls back to a
+    // primary provider lookup if no providers are registered yet.
+    const hasProvider =
+      this.llmManager.getProvider(this.config.llm.primary)
       ?? this.llmManager.getProvider('anthropic')
       ?? this.llmManager.getProvider('openai');
-
-    await extractAndStore(userMessage, assistantResponse, provider);
+    if (!hasProvider) return;
+    await extractAndStore(userMessage, assistantResponse, this.llmManager);
   }
 
   private async learnFromInteraction(

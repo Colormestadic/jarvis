@@ -215,7 +215,24 @@ export type JarvisConfig = {
   llm: {
     primary: string;  // provider name
     fallback: string[];
+    /**
+     * Per-category routing map. Keys are call-site categories defined
+     * by the daemon (`classifier`, `suggestions`, `extractor`); values
+     * are registered provider names. When set, `LLMManager.chatFor`
+     * routes that category to the named provider instead of `primary`.
+     * Used to send cheap internal calls (intent classifier, vault
+     * extractor, voice suggestions) to Haiku while the main response
+     * stays on Sonnet.
+     */
+    routing?: Record<string, string>;
     anthropic?: { api_key: string; model?: string };
+    /**
+     * Optional secondary Anthropic instance — usually configured to a
+     * cheaper Haiku model and named `anthropic-haiku` so it can be the
+     * routing target for `classifier` / `suggestions` / `extractor`.
+     * If `api_key` is omitted it inherits from `anthropic.api_key`.
+     */
+    'anthropic-haiku'?: { api_key?: string; model?: string };
     openai?: { api_key: string; model?: string };
     groq?: { api_key: string; model?: string };
     gemini?: { api_key: string; model?: string };
