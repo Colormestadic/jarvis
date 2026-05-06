@@ -79,14 +79,15 @@ const MAX_RETRIES = 0;
 const RETRY_BASE_DELAY_MS = 5000; // 5s, 10s, 20s
 
 export class AnthropicProvider implements LLMProvider {
-  name = 'anthropic';
+  name: string;
   private apiKey: string;
   private defaultModel: string;
   private apiUrl = 'https://api.anthropic.com/v1/messages';
 
-  constructor(apiKey: string, defaultModel = 'claude-sonnet-4-5-20250929') {
+  constructor(apiKey: string, defaultModel = 'claude-sonnet-4-5-20250929', name = 'anthropic') {
     this.apiKey = apiKey;
     this.defaultModel = defaultModel;
+    this.name = name;
   }
 
   /**
