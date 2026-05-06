@@ -31,6 +31,7 @@ import { contentPipelineTool } from '../actions/tools/content.ts';
 import { commitmentsTool } from '../actions/tools/commitments.ts';
 import { researchQueueTool } from '../actions/tools/research.ts';
 import { documentTool } from '../actions/tools/documents.ts';
+import { RUBRIC_TOOLS } from '../actions/tools/rubric.ts';
 import { AgentTaskManager } from '../agents/task-manager.ts';
 import { discoverSpecialists, formatSpecialistList } from '../agents/role-discovery.ts';
 import { buildSystemPrompt, type PromptContext } from '../roles/prompt-builder.ts';
@@ -174,6 +175,11 @@ export class AgentService implements Service, IAgentService {
 
       // Register document tool (vault-stored documents)
       toolRegistry.register(documentTool);
+
+      // Register RUBRIC dispatch tools (jarvis -> chip/chad/chloe/casper/cecile)
+      for (const tool of RUBRIC_TOOLS) {
+        toolRegistry.register(tool);
+      }
 
       // Register delegate_task tool if specialists are available
       if (this.specialists.size > 0) {
