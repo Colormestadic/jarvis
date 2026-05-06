@@ -1,8 +1,26 @@
-import type { LLMProvider } from '../llm/provider.ts';
+import type { LLMProvider, LLMMessage, LLMOptions, LLMResponse } from '../llm/provider.ts';
 import { createEntity, findEntities } from './entities.ts';
 import { createFact } from './facts.ts';
 import { createRelationship } from './relationships.ts';
 import { createCommitment } from './commitments.ts';
+
+/**
+ * Minimal interface satisfied by both `LLMProvider` (single backend) and
+ * `LLMManager` (multi-provider with category routing). When an LLMManager
+ * is passed, we use `chatFor('extractor', ...)` so extraction can run on
+ * a cheaper model (e.g. Haiku) than the main response.
+ */
+type ExtractionLLM =
+  | LLMProvider
+  | {
+      chatFor(category: string, messages: LLMMessage[], options?: LLMOptions): Promise<LLMResponse>;
+    };
+
+function isLLMManager(
+  llm: ExtractionLLM
+): llm is { chatFor(category: string, messages: LLMMessage[], options?: LLMOptions): Promise<LLMResponse> } {
+  return typeof (llm as { chatFor?: unknown }).chatFor === 'function';
+}
 
 export type ExtractionResult = {
   entities: Array<{ name: string; type: string; properties?: Record<string, unknown> }>;
@@ -134,10 +152,10 @@ function isValidEntityType(type: string): type is 'person' | 'project' | 'tool' 
 export async function extractAndStore(
   userMessage: string,
   assistantResponse: string,
-  provider?: LLMProvider
+  llm?: ExtractionLLM
 ): Promise<ExtractionResult> {
   // If no provider, return empty result
-  if (!provider) {
+  if (!llm) {
     return {
       entities: [],
       facts: [],
@@ -150,13 +168,18 @@ export async function extractAndStore(
     // Build prompt
     const prompt = buildExtractionPrompt(userMessage, assistantResponse);
 
-    // Call LLM
-    const response = await provider.chat([
-      { role: 'user', content: prompt },
-    ], {
+    const messages: LLMMessage[] = [{ role: 'user', content: prompt }];
+    const options: LLMOptions = {
       temperature: 0.1, // Low temperature for consistent extraction
       max_tokens: 2000,
-    });
+    };
+
+    // Route through the manager's category map when available so the
+    // extractor can use a cheaper model than the main response. Falls
+    // back to a direct provider.chat() call for legacy callers / tests.
+    const response = isLLMManager(llm)
+      ? await llm.chatFor('extractor', messages, options)
+      : await llm.chat(messages, options);
 
     // Parse response
     const extraction = parseExtractionResponse(response.content);
